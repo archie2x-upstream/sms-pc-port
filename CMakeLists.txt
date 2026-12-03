@@ -375,12 +375,12 @@ elseif(WIN32)
   set(SMS_OBJCOPY objcopy)
 else()
   set(_object_prefix "")
-  set(SMS_OBJCOPY objcopy)
+  set(SMS_OBJCOPY "${CMAKE_OBJCOPY}")
 endif()
 file(WRITE ${CMAKE_BINARY_DIR}/game_new_syms.txt
   "${_object_prefix}_Znw${_sz} __sms_game_new\n${_object_prefix}_Zna${_sz} __sms_game_new_array\n${_object_prefix}_ZdlPv __sms_game_delete\n${_object_prefix}_ZdaPv __sms_game_delete_array\n")
 add_custom_command(TARGET sms_game POST_BUILD
-  COMMAND ${SMS_OBJCOPY} --redefine-syms=${CMAKE_BINARY_DIR}/game_new_syms.txt $<TARGET_FILE:sms_game>
+  COMMAND "${SMS_OBJCOPY}" --redefine-syms=${CMAKE_BINARY_DIR}/game_new_syms.txt $<TARGET_FILE:sms_game>
   COMMENT "Renaming the game's global operator new/delete" VERBATIM)
 
 # --- Platform layer ---------------------------------------------------------
