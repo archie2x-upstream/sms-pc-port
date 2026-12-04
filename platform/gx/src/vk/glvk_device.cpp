@@ -490,6 +490,7 @@ static void statsFrame() {
         logmsg("Vulkan queries: %u held, %u retired, %u pools of 4096", q.held, q.retired, q.pools);
     }
     if (g_stats.dropped) logmsg("Vulkan stats: %u of %u frames not presented (no drawable free)", g_stats.dropped, g_stats.frames);
+    logRenderPassDiagnostics(g_stats.frames);
     {
         VmaBudget budgets[VK_MAX_MEMORY_HEAPS];
         vmaGetHeapBudgets(D.vma, budgets);
@@ -680,7 +681,7 @@ void use(Image* img, VkImageLayout layout, VkPipelineStageFlags stage, VkAccessF
     const bool main = cb == VK_NULL_HANDLE || cb == s_cur->main;
     if (img->layout != layout || img->lastWrite || write) {
         if (main) {
-            if (renderingActive()) endRendering();
+            if (renderingActive()) endRendering(layout == VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL ? "sampling-image-barrier" : "other-image-barrier");
             cb = s_cur->main;
         }
         VkImageMemoryBarrier b{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER};
@@ -707,7 +708,7 @@ void use(Image* img, VkImageLayout layout, VkPipelineStageFlags stage, VkAccessF
 
 void resizeBackbuffer(uint32_t w, uint32_t h) {
     if (g_backbuffer && g_backbuffer->w == w && g_backbuffer->h == h) return;
-    if (renderingActive()) endRendering();
+    if (renderingActive()) endRendering(__func__);
     destroyImageLater(g_backbuffer);
     g_backbuffer = createImage(VK_FORMAT_R8G8B8A8_UNORM, w, h, 1, VK_SAMPLE_COUNT_1_BIT, true);
 }
@@ -1365,7 +1366,7 @@ bool presentFrame() {
         return false;
     }
     if (r == VK_SUBOPTIMAL_KHR) s_sc.dirty = true;
-    if (renderingActive()) endRendering();
+    if (renderingActive()) endRendering(__func__);
     VkCommandBuffer cb = mainCmd();
     VkImage sci = s_sc.images[idx];
     VkImageMemoryBarrier b{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER};

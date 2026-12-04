@@ -54,7 +54,7 @@ bool resolveTarget(GLuint fbo, RenderTarget& rt) {
 }
 
 void beginRendering(const RenderTarget& rt, const VkClearValue* clearColor, const VkClearValue* clearDepth) {
-    if (s_rendering) endRendering();
+    if (s_rendering) endRendering(__func__);
     VkRenderingAttachmentInfo ca{VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO};
     VkRenderingAttachmentInfo da{VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO};
     if (rt.color) {
@@ -1000,8 +1000,25 @@ VkPipeline makeFragmentLibrary(VkShaderModule fs, VkSampleCountFlagBits samples)
     return createLibrary(ci, VK_GRAPHICS_PIPELINE_LIBRARY_FRAGMENT_SHADER_BIT_EXT, &ri);
 }
 
-void endRendering() {
+static std::unordered_map<std::string, uint64_t> s_passEnds;
+static bool passDiagnostics() {
+    static const bool on = [] {
+        const char* e = getenv("SMS_VK_PASS_DIAGNOSTICS");
+        return e && !strcmp(e, "1");
+    }();
+    return on;
+}
+
+void logRenderPassDiagnostics(uint32_t frames) {
+    if (!passDiagnostics()) return;
+    for (const auto& reason : s_passEnds)
+        logmsg("Vulkan pass ends: %s %.2f/frame", reason.first.c_str(), double(reason.second) / frames);
+    s_passEnds.clear();
+}
+
+void endRendering(const char* reason) {
     if (!s_rendering) return;
+    if (passDiagnostics()) ++s_passEnds[reason ? reason : "unspecified"];
     endQueryPiece();
     D.cmdEndRendering(mainCmd());
     s_rendering = false;
@@ -1016,7 +1033,7 @@ void onSegmentStart() {
 }
 
 void beforeSubmit() {
-    if (s_rendering) endRendering();
+    if (s_rendering) endRendering(__func__);
 }
 
 void destroyDrawObjects() {

@@ -418,7 +418,8 @@ extern Image* g_backbuffer;  // framebuffer 0's colour (null until sized)
 void resizeBackbuffer(uint32_t w, uint32_t h);
 
 // ------------------------------------------------------------------ helpers (glvk_gl.cpp)
-void endRendering();
+void endRendering(const char* reason = nullptr);
+void logRenderPassDiagnostics(uint32_t frames);
 bool renderingActive();
 void onSegmentStart();  // a new main command buffer: forget what was bound in the last
 void beforeSubmit();    // ends rendering and the open query piece

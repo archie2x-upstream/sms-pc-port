@@ -2495,8 +2495,21 @@ void flushBatch() {
         if ((ord >> 6) & 1) used |= 1u << (ord & 7);
     }
     for (uint32_t i = 0; i < nind && i < 4; i++) used |= 1u << ((g.bp[BP_RAS1_IREF] >> (6 * i)) & 7);
+    static const bool clearUnusedTextures = [] {
+        const char* e = getenv("SMS_GX_DIAG_CLEAR_UNUSED_TEXTURES");
+        return e && !strcmp(e, "1");
+    }();
     for (int m = 0; m < 8; m++) {
-        if (!(used & (1u << m))) continue;
+        if (!(used & (1u << m))) {
+            // Diagnostic: the Vulkan adapter prepares every sampler-array
+            // element, including unused units left holding an EFB attachment
+            // by a copy pass. Do those cause needless image transitions?
+            if (clearUnusedTextures) {
+                glcBindTexture(m, 0);
+                glcBindSampler(m, 0);
+            }
+            continue;
+        }
         GxTimer tt(&s_texSeconds);
         bindTextureMap(m, &texW[m], &texH[m]);
     }

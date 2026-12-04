@@ -116,7 +116,7 @@ void bufferSubData(GLenum target, GLintptr offset, GLsizeiptr size, const void* 
     // queued draws still read it: copy in order on the GPU
     RingAlloc st = g_staging.alloc(VkDeviceSize(size), 16);
     memcpy(st.ptr, data, size_t(size));
-    if (renderingActive()) endRendering();
+    if (renderingActive()) endRendering(__func__);
     VkCommandBuffer cb = mainCmd();
     VkMemoryBarrier mb{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
     mb.srcAccessMask = VK_ACCESS_VERTEX_ATTRIBUTE_READ_BIT | VK_ACCESS_INDEX_READ_BIT | VK_ACCESS_UNIFORM_READ_BIT;
@@ -243,7 +243,7 @@ static void uploadRegion(Image* img, uint32_t level, uint32_t x, uint32_t y, uin
     RingAlloc st = g_staging.alloc(VkDeviceSize(bytes), 16);
     memcpy(st.ptr, data, bytes);
     const bool hoist = img->lastMain < currentSerial();
-    if (!hoist && renderingActive()) endRendering();  // no transfers inside rendering
+    if (!hoist && renderingActive()) endRendering(__func__);  // no transfers inside rendering
     VkCommandBuffer cb = hoist ? uploadCmd() : mainCmd();
     use(img, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT, true, cb);
     VkBufferImageCopy region{};
@@ -281,7 +281,7 @@ bool realizeTexture(Texture* t) {
         Image* bigger = createImage(t->format, t->w, t->h, levels, VK_SAMPLE_COUNT_1_BIT, true);
         if (!bigger) return false;
         const bool hoist = img->lastMain < currentSerial();
-        if (!hoist && renderingActive()) endRendering();
+        if (!hoist && renderingActive()) endRendering(__func__);
         VkCommandBuffer cb = hoist ? uploadCmd() : mainCmd();
         use(img, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_READ_BIT, false, cb);
         use(bigger, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT, true, cb);
@@ -457,7 +457,7 @@ void generateMipmap() {
     Image* img = t->img;
     const bool hoist = img->lastMain < currentSerial();
     VkCommandBuffer cb = hoist ? uploadCmd() : mainCmd();
-    if (!hoist && renderingActive()) endRendering();
+    if (!hoist && renderingActive()) endRendering(__func__);
     for (uint32_t l = base + 1; l <= top && l < img->levels; l++) {
         // each level from the one above (GL's box filter is a 2:1 linear blit)
         VkImageMemoryBarrier b[2] = {{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER}, {VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER}};
@@ -534,7 +534,7 @@ void generateMipmap() {
 void deleteTexture(GLuint n) {
     Texture* t = g_textures.get(n);
     if (!t) return;
-    if (t->img && t->img->lastMain >= currentSerial() && renderingActive()) endRendering();
+    if (t->img && t->img->lastMain >= currentSerial() && renderingActive()) endRendering(__func__);
     destroyImageLater(t->img);
     t->img = nullptr;
     for (GLuint& u : S.textures)
@@ -704,7 +704,7 @@ void renderbufferStorage(GLsizei samples, GLenum ifmt, GLsizei w, GLsizei h) {
 void deleteRenderbuffer(GLuint n) {
     Renderbuffer* r = g_renderbuffers.get(n);
     if (!r) return;
-    if (r->img && r->img->lastMain >= currentSerial() && renderingActive()) endRendering();
+    if (r->img && r->img->lastMain >= currentSerial() && renderingActive()) endRendering(__func__);
     destroyImageLater(r->img);
     r->img = nullptr;
     if (S.renderbuffer == n) S.renderbuffer = 0;
@@ -805,7 +805,7 @@ void readPixels(GLint x, GLint y, GLsizei w, GLsizei h, GLenum format, GLenum ty
     const int32_t x1 = std::min(int32_t(lw), x + w), y1 = std::min(int32_t(lh), y + h);
     if (x1 <= x0 || y1 <= y0) return;
     const uint32_t rw = uint32_t(x1 - x0), rh = uint32_t(y1 - y0);
-    if (renderingActive()) endRendering();
+    if (renderingActive()) endRendering(__func__);
     use(img, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_READ_BIT, false);
     VkBufferImageCopy region{};
     region.imageSubresource = {img->aspect, level, 0, 1};
@@ -851,7 +851,7 @@ void readPixels(GLint x, GLint y, GLsizei w, GLsizei h, GLenum format, GLenum ty
 // ------------------------------------------------------------------ blits
 void blitFramebuffer(GLint sx0, GLint sy0, GLint sx1, GLint sy1, GLint dx0, GLint dy0, GLint dx1, GLint dy1, GLbitfield mask,
                      GLenum filter) {
-    if (renderingActive()) endRendering();
+    if (renderingActive()) endRendering(__func__);
     for (int pass = 0; pass < 2; pass++) {
         const bool depth = pass == 1;
         if (!(mask & (depth ? GL_DEPTH_BUFFER_BIT : GL_COLOR_BUFFER_BIT))) continue;
