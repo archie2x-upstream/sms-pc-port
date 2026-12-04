@@ -2457,7 +2457,14 @@ void flushBatch() {
     }
     for (uint32_t i = 0; i < nind && i < 4; i++) used |= 1u << ((g.bp[BP_RAS1_IREF] >> (6 * i)) & 7);
     for (int m = 0; m < 8; m++) {
-        if (!(used & (1u << m))) continue;
+        if (!(used & (1u << m))) {
+            // The Vulkan adapter prepares the whole sampler array. Copy
+            // passes can leave an EFB attachment on an unused unit, causing
+            // transitions between sampling and attachment use on every draw.
+            glcBindTexture(m, 0);
+            glcBindSampler(m, 0);
+            continue;
+        }
         GxTimer tt(&s_texSeconds);
         bindTextureMap(m, &texW[m], &texH[m]);
     }
