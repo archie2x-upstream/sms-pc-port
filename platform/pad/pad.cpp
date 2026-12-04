@@ -537,6 +537,8 @@ void parse_bindings(const char* text, const char* source)
 			}
 			if (pad) {
 				anyPad   = true;
+				if (!second && strcasecmp(k, "PAD_NONE") == 0)
+					continue;
 				int code = pad_code(k), code2 = second ? pad_code(second) : -1;
 				if (code < 0 || (second && code2 < 0))
 					port_log("[pad] %s:%d: unknown controller button '%s'\n", source, line, code < 0 ? k : second);
