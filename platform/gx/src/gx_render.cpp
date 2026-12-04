@@ -1935,6 +1935,44 @@ static void uploadUniforms(const ShaderProgram* sp, float texW[8], float texH[8]
 
 static uint32_t s_syncReads = 0;  // reads that made the CPU wait for the GPU
 static uint64_t s_flushes = 0;    // flushBatch calls that drew
+// Local bottleneck experiments only. Skipping a probe changes its visual
+// result; these switches are never a correctness-preserving optimization.
+static int peekDiagnosticMode() {
+    static const int mode = [] {
+        const char* skip = getenv("SMS_GX_DIAG_SKIP_PEEKS");
+        const int bits = !skip ? 0 : !strcmp(skip, "color") ? 1 : !strcmp(skip, "depth") ? 2
+                                                   : !strcmp(skip, "both") ? 3 : 0;
+        const char* stats = getenv("SMS_GX_PEEK_DIAGNOSTICS");
+        if (bits || (stats && !strcmp(stats, "1"))) {
+            logmsg("peek diagnostics: skip %s (visual results may change)",
+                   bits == 3 ? "both" : bits == 2 ? "depth" : bits == 1 ? "color" : "neither");
+            return bits | 4;
+        }
+        return 0;
+    }();
+    return mode;
+}
+struct PeekDiagnostic {
+    uint64_t requests = 0, skipped = 0, snapshots = 0, bytes = 0, maxBytes = 0;
+    uint64_t hits = 0, cold = 0, outside = 0, unmapped = 0, sync = 0;
+    double seconds = 0;
+};
+static PeekDiagnostic s_peekDiagnostic[2];  // color, depth; game thread only
+static void logPeekDiagnostics(uint32_t frames) {
+    if (!peekDiagnosticMode()) return;
+    for (int t = 0; t < 2; ++t) {
+        const PeekDiagnostic& d = s_peekDiagnostic[t];
+        logmsg("peek diagnostics %s: %.2f requests/frame, %.2f skipped, %.2f snapshots, %.2f KiB/frame, "
+               "%llu max bytes/snapshot, %.2f hits, %.2f cold, %.2f outside, %.2f unmapped, "
+               "%.2f sync, %.3f ms/frame CPU elapsed",
+               t ? "depth" : "color", double(d.requests) / frames, double(d.skipped) / frames,
+               double(d.snapshots) / frames, double(d.bytes) / (1024 * frames),
+               (unsigned long long)d.maxBytes, double(d.hits) / frames, double(d.cold) / frames,
+               double(d.outside) / frames, double(d.unmapped) / frames, double(d.sync) / frames,
+               d.seconds * 1000 / frames);
+        s_peekDiagnostic[t] = PeekDiagnostic();
+    }
+}
 static void statsFrame() {
     static int every = -1;
     static uint32_t frames = 0, draws = 0, verts = 0, compiles0 = 0, uploads0 = 0, sync0 = 0;
@@ -1971,6 +2009,7 @@ static void statsFrame() {
            double(g_statTexHashBytes - hash0) / 1024.0 / frames, double(g_statTexInvalidates - inv0) / frames,
            (g_decodeSeconds - dec0) * 1000.0 / frames, ((s_idleClock ? s_idleClock() : 0) - idle0) * 1000.0 / frames);
     gl::logTopCalls(frames);
+    logPeekDiagnostics(frames);
     dec0 = g_decodeSeconds;
     idle0 = s_idleClock ? s_idleClock() : 0;
     gl0 = gl::g_statGlCalls;
@@ -3286,6 +3325,7 @@ static void prefetchPeeks() {
 }
 
 static uint32_t peekSync(int x, int y, bool depth) {
+    if (peekDiagnosticMode()) s_peekDiagnostic[depth ? 1 : 0].sync++;
     glcInvalidate();
     GxTimer tw(&s_waitSeconds);
     s_syncReads++;
@@ -3360,6 +3400,18 @@ static void peekReset() {
 
 // Returns the raw texel: RGBA bytes packed little-endian, or the 32-bit depth.
 static uint32_t peekRaw(int x, int y, bool depth) {
+    const int diagnostic = peekDiagnosticMode();
+    PeekDiagnostic& pd = s_peekDiagnostic[depth ? 1 : 0];
+    GxTimer diagnosticTime(diagnostic ? &pd.seconds : nullptr);
+    if (diagnostic) {
+        pd.requests++;
+        if (diagnostic & (depth ? 2 : 1)) {
+            pd.skipped++;
+            // Far depth makes the sun visible; alpha 0x10 makes Mario's
+            // occlusion probe report visible. Test captures will differ.
+            return depth ? 0xFFFFFF00u : 0x10000000u;
+        }
+    }
     // no renderer (SMS_GX_BACKEND=none, or no OpenGL at all): nothing was drawn,
     // so clear colour and the far plane
     if (!s_ready) return depth ? 0xFFFFFF00u : 0;
@@ -3405,6 +3457,11 @@ static uint32_t peekRaw(int x, int y, bool depth) {
         now.minX = now.maxX = x;
         now.minY = now.maxY = y;
         const GLsizeiptr bytes = GLsizeiptr(now.w) * now.h * 4;
+        if (diagnostic) {
+            pd.snapshots++;
+            pd.bytes += uint64_t(bytes);
+            pd.maxBytes = std::max(pd.maxBytes, uint64_t(bytes));
+        }
         if (!now.pbo) glGenBuffers(1, &now.pbo);
         glBindBuffer(GL_PIXEL_PACK_BUFFER, now.pbo);
         if (now.map) {
@@ -3438,10 +3495,16 @@ static uint32_t peekRaw(int x, int y, bool depth) {
             glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
         }
         if (prev.map) {
+            if (diagnostic) pd.hits++;
             uint32_t v;
             memcpy(&v, prev.map + (size_t(y - prev.y) * prev.w + (x - prev.x)) * 4, 4);
             return v;
         }
+    }
+    if (diagnostic) {
+        if (!prev.pbo || prev.frame + 1 != s_frameNo) pd.cold++;
+        else if (x < prev.x || y < prev.y || x >= prev.x + prev.w || y >= prev.y + prev.h) pd.outside++;
+        else pd.unmapped++;
     }
     return peekSync(x, y, depth);
 }
